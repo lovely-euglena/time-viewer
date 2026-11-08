@@ -918,6 +918,26 @@ void ResetInterActionTimer() {
 
 void CheckAutoHide(HWND hWnd) {
     if (g_hideButtons || !g_buttonsVisible || g_noAutoHide) return;
+
+    // 悬停保护（issue #59）：光标停在按钮上时父窗口收不到 WM_MOUSEMOVE
+    // （被子窗口吞掉），WM_MOUSELEAVE 只在进入按钮瞬间重置一次计时器——
+    // 悬停超过阈值会把按钮隐藏在光标底下，随后光标一动按钮又淡入，
+    // 形成隐藏/显示闪烁循环。悬停在任一可见按钮上视为持续交互，
+    // idle（5 秒）与 manual（10 秒）两条超时路径一并受保护。
+    POINT pt;
+    if (GetCursorPos(&pt)) {
+        const HWND btns[] = { hFullscreenBtn, hExitBtn, hSyncBtn, hTopmostBtn };
+        for (HWND btn : btns) {
+            if (btn && IsWindowVisible(btn)) {
+                RECT rc;
+                if (GetWindowRect(btn, &rc) && PtInRect(&rc, pt)) {
+                    ResetInterActionTimer();
+                    return;
+                }
+            }
+        }
+    }
+
     if (g_manualShowActive) {
         if (GetTickCount64() - g_manualShowStartTime >= AUTO_HIDE_MANUAL_MS) {
             HideButtons(hWnd);
